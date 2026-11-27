@@ -15,3 +15,10 @@ ORDER BY database_id;
 SELECT DISTINCT program_name
 FROM sys.dm_exec_sessions
 WHERE program_name LIKE N'SQLAgent%';
+
+-- 4. Our project database and its schemas - expect: dq, dwh, etl, rpt, stg
+SELECT s.name AS schema_name
+FROM FinanceDWH.sys.schemas AS s
+WHERE s.principal_id = 1          -- owned by dbo
+  AND s.name <> N'dbo'
+ORDER BY s.name;
