@@ -1,0 +1,19 @@
+# Secrets - never commit
+.env
+
+# SQL Database Project build output
+bin/
+obj/
+*.dacpac
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Generated data (regenerated, not committed)
+data/
+
+# OS
+.DS_Store
