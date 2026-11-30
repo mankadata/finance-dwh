@@ -1,151 +1,124 @@
 # Finance Data Warehouse on the Microsoft data stack
 
-A portfolio project that builds an enterprise-style finance data platform end to end:
-general ledger, accounts payable, accounts receivable and budget data are loaded into a
-SQL Server data warehouse with T-SQL stored procedures, deployed through Azure DevOps
-CI/CD to Azure SQL Database, orchestrated with Azure Data Factory, and published to a
-Microsoft Fabric lakehouse for Power BI reporting.
+An end-to-end **finance data warehouse** built the way enterprise Microsoft data teams
+work: source extracts in Parquet, a SQL Server data warehouse with T-SQL stored
+procedures, CI/CD through Azure DevOps, and an Azure cloud environment loaded by
+Azure Data Factory.
 
-> **Status:** step 1 - setup (in progress)
+**Build log with the design decisions explained:** https://mankadata.github.io/finance-dwh/
+
+> **Status:** step 2 of 8 - source data (in progress)
+
+## What this project demonstrates
+
+| Skill | Where |
+|---|---|
+| **Expert T-SQL** - stored procedures, views, functions, database object design | `database/FinanceDWH/` |
+| **Performance tuning** - before / after case studies on 10-20 million rows | `perf/` |
+| **Data warehousing, dimensional modelling, ETL/ELT** - star schema, SCD2, snapshots | `database/FinanceDWH/` |
+| **Azure Data Factory, Azure SQL Database, Blob Storage** | `adf/` |
+| **Azure DevOps, Git, CI/CD** - build, test, deploy DEV to TEST to PROD | `pipelines/` |
+| **Python automation and data processing** - generator, ingestion, orchestration, tests | `src/finance_dwh/`, `tests/` |
+
+## The data: a fictional finance company
+
+A mid-size Hungarian company (local currency HUF, partners in HUF and EUR) over 24 months:
+
+- **General ledger** - chart of accounts, cost centers, balanced journals, monthly close
+- **Accounts receivable / payable** - invoices, receipts, payments, aging
+- **Budget and forecasts** - budget vs actual by account and cost center
+- **FX rates** - EUR / HUF from the ECB API
+
+All source data is **generated** with Python (`finance-dwh generate`), follows
+double-entry bookkeeping rules and is reproducible from a seed. It contains
+**deliberate data quality issues** - unbalanced journals, unknown or closed cost
+centers, postings into closed periods, duplicate vendor invoices, unmatched receipts -
+for the warehouse to detect.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph SRC["Sources"]
-        GEN["Python generator<br/>finance data"]
-        API["FX rate API<br/>ECB / MNB"]
+        GEN["Python generator<br/>finance extracts (Parquet)"]
+        API["FX rate API<br/>ECB"]
     end
-
-    subgraph DEV["DEV / TEST: SQL Server 2025 in the codespace"]
-        LOAD["Python loader<br/>CSV, API to stg"]
-        SQL["SQL Server 2025<br/>stored procedures"]
-        TST["Tests, tuning<br/>tSQLt, 10-20M rows"]
+    subgraph DEV["DEV / TEST: SQL Server 2025"]
+        LOAD["Python loader<br/>Parquet to stg"]
+        SQL["T-SQL<br/>stored procedures"]
+        TST["Tests and tuning"]
         LOAD --> SQL --> TST
     end
-
-    PIPE[["Azure DevOps pipeline<br/>build, TEST, deploy PROD"]]
-
-    subgraph PROD["PROD: cloud (Azure + Fabric)"]
-        ADF["Data Factory<br/>load, schedule"]
-        AZ["Azure SQL Database<br/>production DWH"]
-        LH["Fabric lakehouse<br/>Parquet / Delta"]
-        PBI["Power BI<br/>reports"]
-        ADF --> AZ --> LH --> PBI
+    PIPE[["Azure DevOps pipeline<br/>build, test, deploy"]]
+    subgraph PROD["PROD: Azure"]
+        BLOB["Blob Storage<br/>Parquet"]
+        ADF["Data Factory"]
+        AZ["Azure SQL Database"]
+        BLOB --> ADF --> AZ
     end
-
     GEN --> LOAD
     API --> LOAD
-    GEN --> ADF
+    GEN --> BLOB
     API --> ADF
     SQL -. "code (dacpac)" .-> PIPE
     PIPE -. "code (dacpac)" .-> AZ
 ```
 
-- The **pipeline carries code, not data**: tables, views and stored procedures are built
-  into one `.dacpac` package and deployed to every environment.
-- **Data arrives separately** in each environment: the Python loader in DEV,
-  Azure Data Factory in PROD.
-- The **same stored procedures** run in both databases.
+- **Code** (tables, views, functions, procedures) is built into one `.dacpac` and deployed
+  by the pipeline to every environment.
+- **Data** arrives separately: the Python loader in DEV, Azure Data Factory in PROD.
 
-## Environments
-
-| Environment | Where | Purpose | Deployed by |
-|---|---|---|---|
-| **DEV** | SQL Server 2025 container in the codespace | development, large-volume performance tuning | `scripts/deploy_local.sh` |
-| **TEST** | SQL Server 2025 container inside the Azure DevOps pipeline | automated build, deploy and tests on every push | pipeline |
-| **PROD** | Azure SQL Database | production DWH, source for Data Factory and Fabric | pipeline, only after tests pass |
-
-## Typical enterprise setup this project mirrors
-
-Many finance and insurance companies run a legacy on-premises SQL Server data warehouse
-(SSIS, T-SQL, SSRS) next to a new cloud data platform (Azure Data Factory, Fabric
-lakehouse, Power BI), with Azure DevOps around both. This project rebuilds that picture
-in miniature:
-
-| Typical enterprise component | In this project |
-|---|---|
-| On-premises SQL Server DWH | SQL Server 2025 (DEV / TEST) |
-| SSIS packages | T-SQL stored procedures + Azure Data Factory (concept mapping in `docs/`) |
-| Cloud database | Azure SQL Database (PROD) |
-| Azure Data Factory | Azure Data Factory |
-| Fabric lakehouse, Parquet snapshots | Fabric lakehouse, Parquet / Delta snapshots |
-| SSRS / Power BI | Power BI report + paginated report |
-| Azure DevOps CI/CD | Azure DevOps Boards and Pipelines |
-
-## Design decisions
-
-- **SQL Server 2025** (Enterprise Developer edition) for DEV / TEST - the latest version,
-  same compatibility level (170) as Azure SQL Database.
-- **The SQL Database Project targets Azure SQL Database** - the build guarantees that
-  every object also runs in PROD. On-premises-only features (SQL Server Agent jobs,
-  filegroup partitioning) live in `onprem/` and run only on the local server.
-- **Environment as code** - the codespace is defined in `.devcontainer/`; the database
-  in `database/FinanceDWH/`. Both can be rebuilt from scratch in minutes.
-
-### Database schemas
-
-| Schema | Purpose | Medallion equivalent |
+| Environment | Where | Purpose |
 |---|---|---|
-| `stg` | staging - source data loaded as-is | bronze |
-| *(stored procedures)* | cleansing, validation, deduplication while loading `stg` to `dwh` | silver |
-| `dwh` | dimensional model (`dim_` / `fct_` tables) | gold |
-| `rpt` | reporting views and procedures | gold |
-| `etl` | load framework: load log, watermarks, control tables | - |
-| `dq` | data quality rules, results, quarantined rows | - |
+| DEV | SQL Server 2025 container in a GitHub Codespace | development, large-volume tuning |
+| TEST | SQL Server 2025 container in the Azure DevOps pipeline | automated build, deploy, tests |
+| PROD | Azure SQL Database | production warehouse |
 
-The Fabric lakehouse uses explicit bronze / silver / gold layers.
+## Technology
 
-## Domain
-
-A fictional mid-size company with monthly closes over 2-3 years:
-
-- **General ledger** - chart of accounts, journal lines, cost centers, fiscal periods, period close
-- **Accounts payable** - vendor invoices, payments, open items
-- **Accounts receivable** - customer invoices, receipts, aging
-- **Budget** - monthly budget by cost center
-- **FX rates** - EUR / HUF from a public REST API
-
-The source data contains deliberate data quality issues (unbalanced journals, missing
-cost centers, duplicate invoices, postings into closed periods, unmatched receipts).
+| Area | Tools |
+|---|---|
+| Database | SQL Server 2025, Azure SQL Database, T-SQL, SQL Database Project (SDK-style), SqlPackage |
+| Cloud | Azure Data Factory, Azure Blob Storage |
+| DevOps | Git, GitHub, Azure DevOps Boards and Pipelines |
+| Python | pandas, pyarrow (Parquet), Faker, pyodbc, requests, pytest, ruff |
+| Environment | GitHub Codespaces, Docker, dev container (nothing installed locally) |
 
 ## Repository layout
 
 | Folder | Content |
 |---|---|
-| `.devcontainer/` | codespace definition (Python, .NET, Docker, sqlpackage, sqlcmd, Azure CLI) |
-| `database/FinanceDWH/` | SQL Database Project - every database object as code |
-| `scripts/` | local deploy and smoke test |
-| `data_generator/` | Python source data generator and FX rate loader |
-| `tests/` | tSQLt and pytest tests |
+| `.devcontainer/` | development environment as code |
+| `database/FinanceDWH/` | SQL Database Project - every database object as a file |
+| `src/finance_dwh/` | Python package and `finance-dwh` command line tool |
+| `tests/` | pytest and tSQLt tests |
+| `scripts/` | local deploy, smoke test |
 | `pipelines/` | Azure DevOps YAML pipelines |
 | `adf/` | Azure Data Factory resources |
-| `perf/` | performance tuning case studies (before / after) |
-| `onprem/` | on-premises-only scripts (SQL Server Agent, filegroups) |
-| `fabric/` | Microsoft Fabric items |
-| `docs/` | design notes and decisions |
+| `perf/` | performance tuning case studies |
+| `onprem/` | SQL Server-only scripts (SQL Server Agent, filegroups) |
+| `site/` | build log website (GitHub Pages) |
 
 ## Plan
 
 | # | Step | Status |
 |---|---|---|
-| 1 | Setup - codespace, SQL Server 2025, SQL Database Project, Azure, Azure DevOps | in progress |
-| 2 | Source data - Python generator, FX rate API | |
-| 3 | Database objects - tables, keys, views, functions | |
-| 4 | Stored procedures - load framework, SCD, facts, advanced patterns, reporting | |
-| 5 | Tests - tSQLt, data quality checks | |
-| 6 | CI/CD - Azure DevOps build, TEST, deploy to PROD | |
-| 7 | Azure Data Factory pipelines | |
+| 1 | Setup - codespace, SQL Server 2025, database project, Azure, Azure DevOps | done |
+| 2 | Source data - Python generator (Parquet), FX rate API | in progress |
+| 3 | Database objects - tables, keys, constraints, indexes, views, functions | |
+| 4 | Stored procedures - load framework, SCD, facts, data quality, reporting | |
+| 5 | Tests - pytest, tSQLt, reconciliation | |
+| 6 | CI/CD - Azure DevOps build, test, deploy | |
+| 7 | Azure Data Factory - Parquet from Blob Storage to Azure SQL | |
 | 8 | Performance tuning case studies | |
-| 9 | Microsoft Fabric lakehouse and Power BI | |
-| 10 | Documentation | |
 
 ## Running it
 
 1. Open the repository in a GitHub Codespace - the environment builds itself and
    SQL Server starts automatically.
 2. Deploy the database: `bash scripts/deploy_local.sh`
-3. Run `scripts/smoke_test.sql` in VS Code (mssql extension).
+3. Generate the source data: `finance-dwh generate`
+4. Run the tests: `pytest`
 
 ## License
 
