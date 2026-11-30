@@ -1,12 +1,16 @@
 """Command line entry point: finance-dwh <command>."""
 
 import argparse
+from datetime import date
+from pathlib import Path
 
-from finance_dwh.db import connect
+from finance_dwh.config import settings
 
 
 def cmd_ping(_args: argparse.Namespace) -> None:
     """Check that the database is reachable."""
+    from finance_dwh.db import connect
+
     with connect() as conn:
         row = conn.execute(
             "SELECT DB_NAME(), CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128))"
@@ -14,10 +18,35 @@ def cmd_ping(_args: argparse.Namespace) -> None:
     print(f"Connected: database={row[0]} version={row[1]}")
 
 
+def cmd_generate(args: argparse.Namespace) -> None:
+    """Generate synthetic finance source data as Parquet files."""
+    from finance_dwh.generator import generate
+
+    year, month = (int(part) for part in args.start.split("-"))
+    out = Path(args.out)
+    manifest = generate(date(year, month, 1), args.months, out, args.scale, args.seed)
+    print(f"Source data written to {out}")
+    for name, rows in manifest["row_counts"].items():
+        print(f"  {name:<20} {rows:>10,} rows")
+    print("Injected data quality issues:")
+    for name, count in manifest["data_quality_issues"].items():
+        print(f"  {name:<28} {count:>6}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="finance-dwh")
     sub = parser.add_subparsers(dest="command", required=True)
+
     sub.add_parser("ping", help="Test the database connection").set_defaults(func=cmd_ping)
+
+    gen = sub.add_parser("generate", help="Generate synthetic finance source data (Parquet)")
+    gen.add_argument("--start", default="2024-01", help="first month, YYYY-MM (default 2024-01)")
+    gen.add_argument("--months", type=int, default=24, help="number of months (default 24)")
+    gen.add_argument("--scale", type=float, default=1.0, help="volume multiplier (default 1.0)")
+    gen.add_argument("--seed", type=int, default=42, help="random seed (default 42)")
+    gen.add_argument("--out", default=str(settings.data_dir / "source"), help="output folder")
+    gen.set_defaults(func=cmd_generate)
+
     args = parser.parse_args()
     args.func(args)
 
