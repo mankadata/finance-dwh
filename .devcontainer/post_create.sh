@@ -18,7 +18,7 @@ fi
 sudo apt-get update
 sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 mssql-tools18 unixodbc-dev
 
-# 4. Python packages (once requirements.txt exists - step 2)
-if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+# 4. Python package in editable mode, with dev tools
+if [ -f pyproject.toml ]; then pip install -e ".[dev]"; fi
 
 echo "post_create done"
