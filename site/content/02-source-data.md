@@ -1,5 +1,10 @@
 # 2 Source data
 
+> **In plain words.** Real company accounts are secret, so I wrote a Python program that
+> *invents* them: customers, suppliers, invoices, payments and the bookkeeping entries behind
+> them, for 24 months. The invented data follows real accounting rules, and it also contains
+> some typical mistakes on purpose, so that the warehouse has something to catch.
+
 The warehouse needs realistic source data. Real finance data is confidential, so a
 Python generator simulates the monthly extracts of a mid-size Hungarian company's ERP
 system.
@@ -91,3 +96,22 @@ Spark and Azure Data Factory understand this layout and can read single months o
 | only injected journals are unbalanced | the bookkeeping logic is correct |
 | same seed, same data | the generator is reproducible |
 | manifest is written | data quality expectations are available to later tests |
+
+## Most useful Python tools for data work
+
+| Library | What it is for | Used here |
+|---|---|---|
+| **pandas** | tables in memory: filter, join, group, reshape | building the data sets |
+| **pyarrow** | fast columnar data, reading and writing Parquet | Parquet files with exact decimals |
+| **Faker** | realistic fake names, addresses, tax numbers | customers and vendors |
+| **pytest** | automated tests | generator and loader tests |
+| **ruff** | code style and error checks (linter) | the whole package |
+| **argparse** | command line tools | `finance-dwh generate / load / ping` |
+
+## Learn more
+
+- *Python for Data Analysis* (3rd ed.) by Wes McKinney, the author of pandas, free online: [wesmckinney.com/book](https://wesmckinney.com/book/)
+- [Apache Parquet documentation](https://parquet.apache.org/docs/) and the [pyarrow Parquet guide](https://arrow.apache.org/docs/python/parquet.html)
+- [Python Packaging User Guide](https://packaging.python.org/) (why `pyproject.toml` and the `src` layout)
+- [Faker documentation](https://faker.readthedocs.io/)
+- Accounting basics in simple English: [AccountingCoach](https://www.accountingcoach.com/) (debits and credits, journals, the ledger)

@@ -3,6 +3,13 @@ const TABS = [
   { id: "overview", title: "0 Overview", file: "00-overview.md" },
   { id: "setup", title: "1 Setup", file: "01-setup.md" },
   { id: "source-data", title: "2 Source data", file: "02-source-data.md" },
+  { id: "ingestion", title: "3 Ingestion", file: "03-ingestion.md" },
+  { id: "data-model", title: "4 Data model", file: "04-data-model.md" },
+  { id: "stored-procedures", title: "5 Stored procedures", file: "05-stored-procedures.md" },
+  { id: "data-quality", title: "6 Data quality", file: "06-data-quality.md" },
+  { id: "performance", title: "7 Performance", file: "07-performance.md" },
+  { id: "glossary", title: "Glossary", file: "90-glossary.md" },
+  { id: "learn", title: "Learn more", file: "91-learn-more.md" },
 ];
 
 mermaid.initialize({ startOnLoad: false, theme: "neutral" });
