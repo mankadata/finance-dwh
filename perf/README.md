@@ -13,8 +13,8 @@ cold cache (`CHECKPOINT; DBCC DROPCLEANBUFFERS`) with `SET STATISTICS IO, TIME O
 | 2 | SARGability | 2b date range | … | … | 152 | Index seek, exact estimate, auto-parameterised |
 | 2 | Implicit conversion | 2c NVARCHAR value | 45,429 | 3,645 | 3,982 | Index scan + CONVERT_IMPLICIT warning |
 | 2 | Implicit conversion | 2d VARCHAR value | 19 | 1 | 10 | Index seek + 5 key lookups |
-| 3 | Columnstore | A rowstore | | | | Clustered index scan, row mode |
-| 3 | Columnstore | B columnstore | | | | Columnstore index scan, batch mode |
+| 3 | Columnstore | A rowstore (narrowest covering index) | 43,248 | 15,348 | 8,354 | Index scan of ix_perf_gl_account_date, row mode; partial hash aggregate → repartition → sort → stream aggregate |
+| 3 | Columnstore | B nonclustered columnstore | 0 (+12,914 LOB) | 2,806 | 1,851 | Columnstore index scan, batch mode (17,397 batches of ~590 rows), 11 segments; single hash aggregate |
 
 ## Findings
 
@@ -36,3 +36,24 @@ converts every value of the column (`CONVERT_IMPLICIT`), so the index cannot be 
 10 ms. This is a common real-world problem: applications and ORMs often send strings as NVARCHAR.
 Note: the 5 key lookups in 2d are cheap - a key lookup is only a problem when it runs for many
 rows (case 1).
+
+### 3. Columnstore and batch mode
+
+A full-table aggregation over 10.2M ledger lines (monthly totals per account) was measured
+cold-cache (`CHECKPOINT; DBCC DROPCLEANBUFFERS`) on both sides. The rowstore baseline was forced
+with `OPTION (IGNORE_NONCLUSTERED_COLUMNSTORE_INDEX)`, so both plans ran against the same table.
+
+- **Reads: 43,248 → 12,914 pages (3.3× fewer).** The columnstore stores each column separately and
+  compressed, so the query reads only the four columns it needs.
+- **CPU: 15,348 → 2,806 ms (5.5× less). Elapsed: 8,354 → 1,851 ms (4.5× faster).**
+  Batch mode processes ~590 rows per operator call (17,397 batches instead of 10.2M row-by-row calls).
+- **Simpler plan.** Row mode needed a partial hash aggregate per thread, a repartition exchange,
+  a sort and a stream aggregate. Batch mode does it in a single hash aggregate.
+- **Where the cost moved.** In the columnstore plan the hash aggregate takes 81% of the cost: the
+  scan became so cheap that the aggregation is the remaining bottleneck.
+- **Measure cold vs. warm consistently.** A first warm-cache rowstore run took 3,870 ms. Comparing
+  it with a cold-cache columnstore run would have understated the gain.
+
+**When to use it:** large fact tables queried by scans and aggregations (reporting, `rpt` views).
+**When not to:** point lookups and small, highly selective queries, where a rowstore B-tree seek
+(case 1 and 2) is still the right tool.
