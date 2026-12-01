@@ -1,6 +1,7 @@
 """Command line entry point: finance-dwh <command>."""
 
 import argparse
+import logging
 from datetime import date
 from pathlib import Path
 
@@ -33,7 +34,16 @@ def cmd_generate(args: argparse.Namespace) -> None:
         print(f"  {name:<28} {count:>6}")
 
 
+def cmd_load(args: argparse.Namespace) -> None:
+    """Load the Parquet source extracts into the staging schema."""
+    from finance_dwh.loader import load_staging
+
+    counts = load_staging(Path(args.source))
+    print(f"Loaded {sum(counts.values()):,} rows into {len(counts)} staging tables")
+
+
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     parser = argparse.ArgumentParser(prog="finance-dwh")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -46,6 +56,10 @@ def main() -> None:
     gen.add_argument("--seed", type=int, default=42, help="random seed (default 42)")
     gen.add_argument("--out", default=str(settings.data_dir / "source"), help="output folder")
     gen.set_defaults(func=cmd_generate)
+
+    load = sub.add_parser("load", help="Load Parquet source extracts into staging (stg)")
+    load.add_argument("--source", default=str(settings.data_dir / "source"), help="source folder")
+    load.set_defaults(func=cmd_load)
 
     args = parser.parse_args()
     args.func(args)
