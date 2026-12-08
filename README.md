@@ -92,9 +92,10 @@ Two separate flows:
 
 ### A typical enterprise setup (what this project imitates)
 
-Many finance and insurance companies run a **hybrid** platform: an on-premises SQL Server
-warehouse with SSIS packages and stored procedures, extended with Azure services.
-Microsoft's reference architecture for this:
+Many finance and insurance companies have an on-premises data warehouse and move it to
+Azure step by step. Microsoft's simplified reference architecture for this: a data pipeline
+copies the data from the legacy warehouse into Azure SQL Database, where it is stored and
+processed, and Microsoft Fabric and Power BI present it.
 
 ![Simplified architecture of a modern data warehouse for small and medium-sized businesses](site/assets/img/ms-modern-dwh-smb.svg)
 

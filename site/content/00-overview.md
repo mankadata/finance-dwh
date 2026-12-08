@@ -125,11 +125,11 @@ Two things travel through the platform, and they travel separately:
 
 ## A typical enterprise setup
 
-Microsoft's **Azure Architecture Center** publishes reference architectures. The one below,
-for small and medium-sized businesses, is very close to the setup that this project imitates:
-an existing **on-premises SQL Server** warehouse (with SSIS packages and stored procedures)
-that is extended with **Azure**: Data Factory pipelines, an Azure SQL data warehouse, a data
-lake, and Power BI reports on top.
+Microsoft's **Azure Architecture Center** publishes reference architectures. The simplified
+one below, for small and medium-sized businesses, shows the path that this project imitates:
+an existing (legacy) data warehouse moves to Azure. A **data pipeline** copies the data into
+**Azure SQL Database** (or SQL Managed Instance), where it is stored and processed.
+**Microsoft Fabric** and **Power BI** then present it to the business.
 
 ![Simplified architecture of a modern data warehouse for small and medium-sized businesses](assets/img/ms-modern-dwh-smb.svg)
 
@@ -137,13 +137,13 @@ lake, and Power BI reports on top.
 [Modern data warehouses for small or medium-sized businesses](https://learn.microsoft.com/azure/architecture/example-scenario/data/small-medium-data-warehouse),
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).*
 
-| In the Microsoft architecture | In this project |
+| In the Microsoft diagram | In this project |
 |---|---|
-| on-premises SQL Server and SSIS packages | DEV: SQL Server 2025, stored procedures, SQL Server Agent |
-| Data Factory / Fabric pipelines | Data Factory (PROD) |
-| Azure SQL Database as the warehouse, ETL in stored procedures | Azure SQL Database with the same stored procedures |
-| Data Lake Storage for raw files | Blob Storage with the Parquet files |
-| gold layer served to Power BI | `rpt` views and functions (Power BI is out of scope) |
+| Legacy data warehousing solution | DEV: SQL Server 2025 (on-premises style) with stored procedures and SQL Server Agent |
+| Data pipeline | Azure Data Factory (PROD) |
+| SQL Database or SQL Managed Instance: *store and process* | Azure SQL Database with the same stored procedures: `stg` → `dq` → `dwh` → `rpt` |
+| Microsoft Fabric: *process and present* | `rpt` views and functions (Fabric is not used in this project) |
+| Power BI | out of scope; the `rpt` layer is ready to be used by it |
 
 The tools on the on-premises side and the cloud side do the same jobs under different names:
 
