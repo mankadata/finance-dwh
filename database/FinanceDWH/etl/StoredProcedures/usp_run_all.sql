@@ -20,6 +20,7 @@ BEGIN
         EXEC dwh.usp_load_dim_customer    @batch_id;
         EXEC dwh.usp_load_dim_vendor      @batch_id;
         EXEC dwh.usp_load_dim_cost_center @batch_id;
+        EXEC dwh.usp_load_fx_rate         @batch_id;  -- reference data: ECB rates
 
         -- 2. data quality (needs the dimensions, must run before the facts)
         EXEC dq.usp_check_gl_journal_lines @batch_id;

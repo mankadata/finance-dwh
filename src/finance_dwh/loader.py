@@ -43,6 +43,7 @@ DATASETS = [
     Dataset("ar_receipts", "stg.ar_receipts", MONTHLY.format("ar_receipts")),
     Dataset("ap_invoices", "stg.ap_invoices", MONTHLY.format("ap_invoices")),
     Dataset("ap_payments", "stg.ap_payments", MONTHLY.format("ap_payments")),
+    Dataset("fx_rates", "stg.fx_rates", "fx_rates/year=*/*.parquet", required=False),
 ]
 
 

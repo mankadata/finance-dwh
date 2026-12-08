@@ -34,6 +34,16 @@ def cmd_generate(args: argparse.Namespace) -> None:
         print(f"  {name:<28} {count:>6}")
 
 
+def cmd_fx(args: argparse.Namespace) -> None:
+    """Download daily EUR reference rates from the ECB and save them as Parquet."""
+    from finance_dwh.fx import fetch_ecb_rates, write_fx_parquet
+
+    rows = fetch_ecb_rates(date.fromisoformat(args.start), date.fromisoformat(args.end))
+    counts = write_fx_parquet(rows, Path(args.out))
+    for year, n in counts.items():
+        print(f"  fx_rates {year}: {n:,} rates")
+
+
 def cmd_load(args: argparse.Namespace) -> None:
     """Load the Parquet source extracts into the staging schema."""
     from finance_dwh.loader import load_staging
@@ -56,6 +66,12 @@ def main() -> None:
     gen.add_argument("--seed", type=int, default=42, help="random seed (default 42)")
     gen.add_argument("--out", default=str(settings.data_dir / "source"), help="output folder")
     gen.set_defaults(func=cmd_generate)
+
+    fx = sub.add_parser("fx", help="Download ECB EUR reference rates (Parquet)")
+    fx.add_argument("--start", default="2024-01-01", help="first day, YYYY-MM-DD")
+    fx.add_argument("--end", default="2025-12-31", help="last day, YYYY-MM-DD")
+    fx.add_argument("--out", default=str(settings.data_dir / "source"), help="output folder")
+    fx.set_defaults(func=cmd_fx)
 
     load = sub.add_parser("load", help="Load Parquet source extracts into staging (stg)")
     load.add_argument("--source", default=str(settings.data_dir / "source"), help="source folder")
