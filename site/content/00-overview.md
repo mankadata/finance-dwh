@@ -1,21 +1,30 @@
 # Overview
 
-> **In plain words.** A company records every sale, purchase and payment in its accounting
-> system. Those records are good for daily work, but hard to report on: they are spread over
-> many tables, they contain mistakes, and big questions make the system slow. A **data
-> warehouse** is a separate database that collects these records every night, checks and
-> cleans them, and organises them for questions like *"what did we spend on rent per month?"*
-> or *"which customers pay late?"*. This site shows, step by step, how I built one, and
-> **why** each step is done the way it is.
+> **About this project.** This is a learning and pet project. I built it to practise the
+> Microsoft data stack, end to end, and to explain it so that anyone can follow.
+>
+> In my daily work I use partly different tools: **Oracle**, **Amazon Redshift** (cloud data
+> warehouse on AWS), **dbt** (transformations in SQL), **Python** (ad hoc reports) and
+> **Power BI** (reporting). The methods are the same; the tools differ.
+>
+> I took part in a **migration from Oracle to the AWS cloud**. There I built, and was
+> responsible for, the **silver and gold layers**: cleaning the data, the business logic and
+> the reporting model. I was not responsible for the whole process. That is exactly why I
+> built this project: to practise the **full** procedure, from the source files to
+> deployment, orchestration and tuning, in another technology environment.
 
 The project builds a **finance data warehouse** from zero on the Microsoft data stack. The
-company is fictional: a mid-size Hungarian business with 24 months of bookkeeping data. The
-tools and methods are the ones that data teams in banks, insurers and other large companies
-use every day.
+company is fictional: a mid-size Hungarian business with 24 months of **finance data**:
+general ledger, customer and supplier invoices, payments, budgets and exchange rates.
+All data is fictional.
 
-> **About this project.** This is a learning and knowledge-sharing project. I built it to
-> practise the Microsoft data stack and to explain it in a way that anyone can follow. In my
-> daily work I use partly different tools; the methods are the same. All data is fictional.
+> **In plain words.** A company records every payment in its accounting system. Those
+> records are good for daily work, but hard to report on: they are spread over many tables,
+> they contain mistakes, and big questions make the system slow. A **data warehouse** is a
+> separate database that collects these records every night, checks and cleans them, and
+> organises them for questions like *"what did we spend on rent per month?"* or *"which
+> customers pay late?"*. This site shows, step by step, how I built one, and **why** each
+> step is done the way it is.
 
 ## How to read this site
 
@@ -28,58 +37,86 @@ documentation. New words are explained in the [Glossary](#glossary).
 
 ```mermaid
 flowchart LR
-    A["1 Source system<br/>(accounting extracts)"] --> B["2 Staging<br/>copy as-is"]
-    B --> C["3 Checks<br/>data quality"]
-    C --> D["4 Warehouse<br/>star schema"]
-    D --> E["5 Reports<br/>P&L, budget, aging"]
+    A["① Sources<br/>finance systems"] --> B["② Staging<br/>copy as-is"]
+    B --> C["③ Checks<br/>data quality"]
+    C --> D["④ Warehouse<br/>star schema"]
+    D --> E["⑤ Reports<br/>P&L, budget, aging"]
     C -. "bad journals" .-> Q["Quarantine"]
 ```
 
-| Step | What happens | Chapter |
+| Step | What happens | Where it runs | Read more |
+|---|---|---|---|
+| ① Sources | Python generates realistic finance extracts as Parquet files | files, outside the database | [Source data](#source-data) |
+| ② Staging | the files are copied into the database without changes | `stg` schema | [Ingestion](#ingestion) |
+| ③ Checks | SQL rules look for unbalanced journals, unknown codes, duplicates | `dq` schema | [Data quality](#data-quality) |
+| ④ Warehouse | stored procedures load clean data into the star schema | `dwh` schema | [Data model](#data-model), [Stored procedures](#stored-procedures) |
+| ⑤ Reports | views and functions answer business questions | `rpt` schema | [Stored procedures](#stored-procedures) |
+
+> **Where do staging and the warehouse "live"?** In the **same database**, in different
+> **schemas** (folders inside the database): `stg`, `dq`, `dwh`, `rpt`. The database itself
+> runs in two places: on **SQL Server** (DEV, the on-premises style environment) and on
+> **Azure SQL Database** (PROD, the cloud). So "staging" is not SQL Server, and "warehouse"
+> is not Azure: both layers exist in both environments, with exactly the same code.
+
+### Where finance data comes from in real life
+
+In this project one Python program plays the role of all source systems. In a real company,
+finance data typically comes from:
+
+| Source system | Examples | Data |
 |---|---|---|
-| 1 Source | Python generates realistic accounting extracts as Parquet files | [2 Source data](#source-data) |
-| 2 Staging | Python copies the files into the database without changing them | [3 Ingestion](#ingestion) |
-| 3 Checks | SQL rules look for unbalanced journals, unknown codes, duplicates | [6 Data quality](#data-quality) |
-| 4 Warehouse | stored procedures load clean data into the star schema | [4 Data model](#data-model), [5 Stored procedures](#stored-procedures) |
-| 5 Reports | views and functions answer business questions | [5 Stored procedures](#stored-procedures) |
+| **ERP** (enterprise resource planning) | SAP S/4HANA, Oracle E-Business Suite, Oracle Fusion Cloud ERP, Microsoft Dynamics 365 Finance | general ledger, chart of accounts, cost centers, invoices |
+| **Billing and invoicing** | own billing systems, Salesforce, Zuora | customer invoices, contracts |
+| **Banks** | bank statements (for example camt.053 files), payment systems | receipts, payments, balances |
+| **Payroll and HR** | Workday, SAP SuccessFactors, local payroll systems | salaries, employees, departments |
+| **Budgeting and planning** | Excel, Anaplan, Oracle Hyperion / EPM, Workday Adaptive Planning | budgets, forecasts |
+| **Industry systems** | insurance policy and claims systems, core banking systems | premiums, claims, loans, deposits |
+| **Market data** | central banks (ECB, MNB), Bloomberg, Refinitiv | exchange rates, interest rates |
 
 ## Architecture
 
+The numbers ① to ⑤ show the same steps as the journey above.
+
+**Data flow**: the solid path that the data takes in each environment.
+
 ```mermaid
 flowchart LR
-    subgraph SRC["Sources"]
-        GEN["Python generator<br/>ERP extracts (Parquet)"]
+    subgraph SRC["① Sources"]
+        GEN["Python generator<br/>finance extracts (Parquet)"]
         API["FX rate API<br/>ECB"]
     end
     subgraph DEV["DEV: SQL Server 2025 (on-premises style)"]
-        LOAD["Python loader<br/>Parquet to stg"]
-        SP["T-SQL stored procedures<br/>stg to dwh, data quality"]
-        RPT["rpt views and functions"]
-        AGT["SQL Server Agent job"]
-        LOAD --> SP --> RPT
-        AGT -.-> SP
+        direction LR
+        LOAD["Python loader"] --> STG["② Staging<br/>stg"] --> DQ["③ Data quality<br/>dq"] --> DWH["④ Warehouse<br/>dwh"] --> RPT["⑤ Reports<br/>rpt"]
+        AGT["SQL Server Agent<br/>nightly job"] -. "starts ③ ④" .-> DQ
     end
-    PIPE[["Azure DevOps pipeline<br/>build, test, deploy"]]
     subgraph PROD["PROD: Azure (cloud)"]
-        BLOB["Blob Storage<br/>Parquet"]
-        ADF["Data Factory"]
-        AZ["Azure SQL Database<br/>same procedures"]
-        BLOB --> ADF --> AZ
+        direction LR
+        BLOB["Blob Storage<br/>Parquet files"] --> ADF["Data Factory"] --> ASTG["② Staging<br/>stg"] --> ADQ["③ Data quality<br/>dq"] --> ADWH["④ Warehouse<br/>dwh"] --> ARPT["⑤ Reports<br/>rpt"]
+        ADF -. "starts ③ ④" .-> ADQ
     end
     GEN --> LOAD
     API --> LOAD
     GEN --> BLOB
-    SP -. "code (dacpac)" .-> PIPE
-    PIPE -. "code (dacpac)" .-> AZ
+```
+
+**Code flow**: how the database code reaches each environment.
+
+```mermaid
+flowchart LR
+    REPO[("Git repository<br/>database project")] -- "build + deploy script" --> DEVDB["DEV<br/>SQL Server 2025"]
+    REPO -- "every commit" --> PIPE[["Azure DevOps pipeline<br/>build, test, deploy"]] -- "same dacpac" --> PRODDB["PROD<br/>Azure SQL Database"]
 ```
 
 Two things travel through the platform, and they travel separately:
 
-- **Code** (the dotted line). Every table, view, function and stored procedure is a file in a
-  database project. The project is packed into one `.dacpac` file and installed in each
-  environment the same way.
-- **Data**. In DEV the Python loader brings it in; in the cloud, Azure Data Factory does.
-  After that, the **same** stored procedures process it in both places.
+- **Data**. In DEV the Python loader brings it in; in the cloud, Azure Data
+  Factory does. After that, the **same** stored procedures check it (③), load it (④) and
+  serve it (⑤) in both places. The steps ③ and ④ are started by one orchestrator procedure,
+  `etl.usp_run_all`: by SQL Server Agent in DEV and by Data Factory in PROD.
+- **Code**. Every table, view, function and stored procedure is a file in a
+  database project in Git. The project is packed into one `.dacpac` file and installed in
+  each environment the same way: by a script in DEV, by the Azure DevOps pipeline in PROD.
 
 > **Why two environments?** DEV is a copy of SQL Server that runs inside my development
 > machine; I can break it, rebuild it and test with 10 million rows. PROD is the "real"
@@ -88,40 +125,27 @@ Two things travel through the platform, and they travel separately:
 
 ## A typical enterprise setup
 
-The job this project is aimed at describes a **hybrid** company: an older on-premises SQL
-Server platform next to a newer Azure cloud platform. A typical picture:
+Microsoft's **Azure Architecture Center** publishes reference architectures. The one below,
+for small and medium-sized businesses, is very close to the setup that this project imitates:
+an existing **on-premises SQL Server** warehouse (with SSIS packages and stored procedures)
+that is extended with **Azure**: Data Factory pipelines, an Azure SQL data warehouse, a data
+lake, and Power BI reports on top.
 
-```mermaid
-flowchart LR
-    subgraph SRC["Source systems"]
-        ERP["ERP / finance"]
-        HR["HR"]
-        POL["Policy and claims"]
-    end
-    subgraph ONP["On-premises"]
-        SSIS["SSIS packages"]
-        SQLS["SQL Server DWH<br/>stored procedures"]
-        AGENT["SQL Server Agent"]
-        SSIS --> SQLS
-        AGENT -.-> SSIS
-    end
-    subgraph CLOUD["Azure"]
-        ADF2["Data Factory"]
-        LAKE["Data lake / Fabric"]
-        AZSQL["Azure SQL"]
-        ADF2 --> LAKE --> AZSQL
-    end
-    BI["Power BI reports"]
-    DEVOPS[["Azure DevOps<br/>Git, CI/CD"]]
-    SRC --> SSIS
-    SRC --> ADF2
-    SQLS --> BI
-    AZSQL --> BI
-    DEVOPS -.-> SQLS
-    DEVOPS -.-> AZSQL
-```
+![Simplified architecture of a modern data warehouse for small and medium-sized businesses](assets/img/ms-modern-dwh-smb.svg)
 
-The tools on the two sides do the same jobs under different names:
+*Source: Microsoft, Azure Architecture Center,
+[Modern data warehouses for small or medium-sized businesses](https://learn.microsoft.com/azure/architecture/example-scenario/data/small-medium-data-warehouse),
+licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).*
+
+| In the Microsoft architecture | In this project |
+|---|---|
+| on-premises SQL Server and SSIS packages | DEV: SQL Server 2025, stored procedures, SQL Server Agent |
+| Data Factory / Fabric pipelines | Data Factory (PROD) |
+| Azure SQL Database as the warehouse, ETL in stored procedures | Azure SQL Database with the same stored procedures |
+| Data Lake Storage for raw files | Blob Storage with the Parquet files |
+| gold layer served to Power BI | `rpt` views and functions (Power BI is out of scope) |
+
+The tools on the on-premises side and the cloud side do the same jobs under different names:
 
 | Job | On-premises | Azure | In this project |
 |---|---|---|---|
@@ -131,16 +155,21 @@ The tools on the two sides do the same jobs under different names:
 | Scheduling | SQL Server Agent job | ADF trigger | Agent job (DEV), ADF trigger (PROD) |
 | Connection details | connection manager | linked service | `.env`, linked service |
 
-## Skills shown, and where
+## Status
 
-| Skill | Where |
-|---|---|
-| ETL / ELT: ingestion, transformation, orchestration | chapters 3 and 5 |
-| Stored procedures, views, functions, object design | chapters 4 and 5 |
-| Data quality | chapter 6 |
-| Performance tuning | chapter 7 |
-| Python automation and data processing | chapters 2 and 3 |
-| Database as code, environments, Git | chapter 1 |
+| Chapter | Skills shown | Status |
+|---|---|---|
+| [Setup](#setup) | environment as code, Docker, database project, Git | done |
+| [Source data](#source-data) | Python data processing, Parquet | done |
+| [Ingestion](#ingestion) | ETL / ELT, data ingestion, Python automation | done |
+| [Data model](#data-model) | star schema, SCD type 2, database object design | done |
+| [Stored procedures](#stored-procedures) | stored procedures, views, functions, orchestration | done |
+| [Data quality](#data-quality) | rule-based checks, quarantine | done |
+| [Performance](#performance) | execution plans, indexing, columnstore | done |
+| FX rates | REST API ingestion (ECB) | next |
+| CI/CD | Azure DevOps pipeline, deployment to Azure SQL | next |
+| Azure Data Factory | cloud ingestion and orchestration | next |
+| SQL Server Agent | on-premises scheduling | next |
 
 ## Results so far
 
@@ -151,19 +180,3 @@ The tools on the two sides do the same jobs under different names:
 | Ledger | 51,138 lines; debits minus credits = **0.00** |
 | Re-run | loading everything a second time changes **0 rows** |
 | Tuning | 936× fewer reads (covering index), 16× faster (SARGable filter), 4.5× faster (columnstore) |
-
-## Status
-
-| # | Chapter | Status |
-|---|---|---|
-| 1 | Setup: environment, tools, database project | done |
-| 2 | Source data: Python generator | done |
-| 3 | Ingestion: Parquet to staging | done |
-| 4 | Data model: star schema | done |
-| 5 | Stored procedures: loads, orchestration, reporting | done |
-| 6 | Data quality | done |
-| 7 | Performance tuning | done |
-| 8 | FX rates from the ECB API | next |
-| 9 | CI/CD with Azure DevOps | next |
-| 10 | Azure Data Factory | next |
-| 11 | SQL Server Agent job | next |

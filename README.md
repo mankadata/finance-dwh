@@ -13,17 +13,21 @@ data quality checks, performance tuning on 10 million rows, and a cloud environm
 
 ## About this project
 
-This is a **learning and knowledge-sharing project**. I built it to practise and show the
-Microsoft data stack, and to explain each step so that non-specialists can follow it too.
-In my daily work I do not use exactly these technologies; the methods (data modelling,
-ETL, data quality, SQL tuning) are the same, but the tools differ. All data is generated
-and fictional.
+This is a **learning and pet project**. I built it to practise the Microsoft data stack end to
+end, and to explain each step so that non-specialists can follow it too. All data is fictional.
+
+In my daily work I use partly different tools: **Oracle**, **Amazon Redshift**, **dbt**,
+**Python** (ad hoc reports) and **Power BI** (reporting). I took part in a migration from
+Oracle to the AWS cloud, where I built and was responsible for the **silver and gold layers**
+(cleansing, business logic, reporting model), not for the whole process. This project lets me
+practise the **full** procedure, from source files to deployment, orchestration and tuning,
+in another technology environment.
 
 ## Highlights
 
 | What | Result |
 |---|---|
-| Source data | 24 months of a fictional Hungarian company, generated in Python, 70,045 rows in 10 Parquet data sets |
+| Source data | 24 months of finance data of a fictional Hungarian company (ledger, invoices, payments, budget), generated in Python, 70,045 rows in 10 Parquet data sets |
 | Data quality | 7 rules. The checks found **exactly** the issues the generator injected; 41 broken journals (115 lines) were quarantined |
 | General ledger | 51,138 lines loaded; debits minus credits = **0.00**, so the ledger balances |
 | Re-runnable loads | running the whole load a second time changes **0 rows** |
@@ -89,37 +93,14 @@ Two separate flows:
 ### A typical enterprise setup (what this project imitates)
 
 Many finance and insurance companies run a **hybrid** platform: an on-premises SQL Server
-estate that has grown for years, next to a newer Azure platform.
+warehouse with SSIS packages and stored procedures, extended with Azure services.
+Microsoft's reference architecture for this:
 
-```mermaid
-flowchart LR
-    subgraph SRC["Source systems"]
-        ERP["ERP / finance"]
-        HR["HR"]
-        POL["Policy and claims"]
-    end
-    subgraph ONP["On-premises"]
-        SSIS["SSIS packages"]
-        SQLS["SQL Server DWH<br/>stored procedures"]
-        AGENT["SQL Server Agent"]
-        SSIS --> SQLS
-        AGENT -.-> SSIS
-    end
-    subgraph CLOUD["Azure"]
-        ADF2["Data Factory"]
-        LAKE["Data lake / Fabric"]
-        AZSQL["Azure SQL"]
-        ADF2 --> LAKE --> AZSQL
-    end
-    BI["Power BI reports"]
-    DEVOPS[["Azure DevOps<br/>Git, CI/CD"]]
-    SRC --> SSIS
-    SRC --> ADF2
-    SQLS --> BI
-    AZSQL --> BI
-    DEVOPS -.-> SQLS
-    DEVOPS -.-> AZSQL
-```
+![Simplified architecture of a modern data warehouse for small and medium-sized businesses](site/assets/img/ms-modern-dwh-smb.svg)
+
+*Source: Microsoft, Azure Architecture Center,
+[Modern data warehouses for small or medium-sized businesses](https://learn.microsoft.com/azure/architecture/example-scenario/data/small-medium-data-warehouse),
+licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).*
 
 ### How the tools map to each other
 
